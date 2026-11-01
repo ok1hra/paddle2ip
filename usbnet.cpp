@@ -318,7 +318,7 @@ void usbnet_service() {
   LinkState L;
   net_get(&L);
   if (!has || L.fresh) freshMs = ms;
-  if (has && g_set.keySet && g_set.host[0] && any_wifi() && ms - freshMs > FALLBACK_MS) fallback = true;
+  if (has && g_set.srv.keySet && g_set.srv.host[0] && any_wifi() && ms - freshMs > FALLBACK_MS) fallback = true;
 
   // WiFi off while USB has an address or may still get one; the session id
   // needs the radio on once (true RNG, net.cpp), it was on since power-on

@@ -234,6 +234,12 @@ survive unless the user chooses erase.
 3. Up to four WiFi networks: the page scans and lists the networks in range,
    a click fills the SSID, type the password.
 4. Server: the IP address or hostname of the OI3 / WIFILT and the UDP port (OI3 `RkeyPort`, default 5690).
+   This is the default for every WiFi network and for the USB network. A WiFi
+   network that needs another server (e.g. a second station, or the public
+   address from outside the home LAN): open *Server: default* under its SSID,
+   tick *own server settings* and change the server, port, key or delay
+   there. The fields start as a copy of the default; *new* fills in a random
+   key, copy it into that server's configuration.
 5. Shared key: either paste the 32-hex-char key from the server, or press
    *Generate new key* and copy the shown `[RkeyKey=...]` line into `oi3.cfg`
    on the OI3 SD card. The key can be shown again later on the page (eye
@@ -352,7 +358,7 @@ encoder does nothing while it is shown.
 | `USB http://<IP>` | only in USB network mode; `USB net: no address` without DHCP from the computer |
 | `SSID -62dBm`, `http://<IP>` | joined network and signal (colour as on the main screen) and the web page address; `STA <state>` when not connected |
 | `http://paddle2ip.local` | the web page by name (mDNS), while WiFi or the USB network is up; left out when the page is full |
-| `SRV <host>:<port>` | server address |
+| `SRV <host>:<port>` | address of the server in use (the joined WiFi network's own server, else the default) |
 | `sessID XXXX tx N` | session id of this boot and the number of packets sent |
 | `bad tag N \| B key swap` | STATUS packets with a wrong authentication tag (wrong key or spoofing), iambic mode A/B, `swap` = paddles swapped |
 | `login admin / <password>` | web page login |
@@ -407,7 +413,7 @@ Functions (one detent = one step; the display returns to WPM 20 s after the last
 | WPM | 5–60 | 1 |
 | Tone | 300–1200 Hz | 10 Hz |
 | Volume | 0 (off) – 100 (100 = buzzer duty 50 %, the loudest) | 5 = 2 dB |
-| Delay D | 0 (= server default; the centre then shows the D the server uses, `DELAY (server)`) or 10–1000 ms | 10 ms |
+| Delay D | 0 (= server default; the centre then shows the D the server uses, `DELAY (server)`) or 10–1000 ms; changes the D of the server in use (own settings of the joined WiFi, else the default) | 10 ms |
 | Iambic | A / B | toggle |
 | Rotate | 0 / 180° | toggle |
 | USB | serial / network, own [screen](#usb-function); the short press applies it and saves it as the mode offered at the next plug-in (stays 60 s) | toggle |
@@ -588,13 +594,18 @@ login user `admin`, password = the web password (default
 because joining the AP already took the same password.
 
 - WiFi networks: list of networks in range (*Scan*), four SSID/password slots.
-- Server: IP or hostname, port, shared key, playout delay D.
+  Under each one a collapsed *Server: default* / *Server: own …* block: off =
+  the network uses the Server section, *own server settings* = its own
+  server, port, shared key (*new* = random key from the browser) and delay D.
+  Unticking it keeps the own values stored for later.
+- Server: IP or hostname, port, shared key, playout delay D; the default for
+  every WiFi network without own settings and for the USB network.
 - Keyer: WPM, tone, volume, iambic A/B, paddle swap, straight key on G13,
   headphone tone on G15, display rotation.
 - USB: the USB mode offered at plug-in (network / serial), the MAC of the
   computer's interface and the `nmcli` command.
 - Login: the web/AP password.
-- *Generate new key*: stores a random key and shows the `[RkeyKey=...]` line for `oi3.cfg`.
+- *Generate new default key*: stores a random key for the Server section and shows the `[RkeyKey=...]` line for `oi3.cfg`.
 - `/status`: link state as JSON.
 - Links to the [web flasher](https://ok1hra.github.io/paddle2ip/) (firmware
   update over USB in Chrome / Edge, settings are kept) and to GitHub.
@@ -617,7 +628,7 @@ lines with LF only, e.g. `picocom -b 115200 --imap lfcrlf /dev/ttyACM0`.
 |---|---|
 | `show` | web login and password, AP name, IP addresses, mDNS name, saved networks, server |
 | `usb` | USB mode, USB address, link state ([USB network](#usb-network)), MAC of the computer's interface and the `nmcli` command |
-| `key` | shared key as the `oi3.cfg` line `[RkeyKey=...]` |
+| `key` | shared key as the `oi3.cfg` line `[RkeyKey=...]`: the default one and of every WiFi network with own server settings |
 | `resetpass` | web/AP password back to `paddle2ip` |
 | `pass <new>` | set the web/AP password (8–32 chars) |
 | `wifi` | rescan and join the best saved network |

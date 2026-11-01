@@ -50,7 +50,7 @@ static bool     scanDump = false;      // console 'scan': print the next scan ra
 #define MAX_NETS 20
 static WlanNet  nets[MAX_NETS];
 static uint8_t  nNets = 0;
-static int8_t   curSlot = -1;          // slot we are joining / joined
+static volatile int8_t curSlot = -1;   // slot we are joining / joined
 
 static void set_state(WState s) { st = s; stMs = millis(); }
 static bool any_saved() { for (int i = 0; i < WIFI_SLOTS; i++) if (g_set.ssid[i][0]) return true; return false; }
@@ -80,6 +80,7 @@ bool        wlan_setup_mode() { return setupMode; }
 bool        wlan_ap_on() { return apOn; }
 const char* wlan_ap_name() { return apName; }
 const char* wlan_status() { return statusText; }
+int8_t      wlan_slot() { return WiFi.isConnected() ? curSlot : -1; }
 bool        wlan_scanning() { return st == W_SCAN; }
 bool        wlan_choosing() { return st == W_CHOOSE; }
 bool        wlan_boot_decided() { return bootDecided || millis() > 10000; }   // scans failing: don't wait forever

@@ -34,14 +34,20 @@
 #define STR(x)  STR_(x)          // number macro -> string literal (web page JS)
 
 // ---------------- settings (NVS) ----------------
-struct Settings {
-  char     ssid[WIFI_SLOTS][33];   // empty = slot unused
-  char     pass[WIFI_SLOTS][65];
+struct SrvCfg {
   char     host[64];       // server (OI3) IP or hostname
   uint16_t port;           // server UDP port (OI3: RkeyPort)
   uint8_t  key[16];        // shared SipHash key (= RkeyKey in oi3.cfg)
   bool     keySet;
   uint16_t delayMs;        // requested playout delay, 0 = server default (OI3: RkeyDelayMs)
+};
+
+struct Settings {
+  char     ssid[WIFI_SLOTS][33];   // empty = slot unused
+  char     pass[WIFI_SLOTS][65];
+  bool     own[WIFI_SLOTS];        // the slot uses slotSrv[], else it inherits srv
+  SrvCfg   slotSrv[WIFI_SLOTS];
+  SrvCfg   srv;            // default server: USB network and the WiFi slots that inherit
   char     webPass[33];    // web UI password, also the setup AP password
   // live (encoder) values, read by the keyer task
   volatile uint8_t  wpm;
@@ -60,7 +66,10 @@ void settings_load();
 void settings_save();
 void settings_defaults();
 bool settings_parse_key(const char* hex, uint8_t out[16]);
-void settings_key_hex(char out[33]);      // g_set.key as 32 hex chars
+void settings_key_hex(const uint8_t key[16], char out[33]);   // 32 hex chars
+// Server settings of the network in use (any task): the joined WiFi slot's own
+// settings, else the default (also over the USB network).
+SrvCfg& srv_cur();
 
 #define WPM_MIN 5
 #define WPM_MAX 60
@@ -100,6 +109,7 @@ const char* wlan_ap_name();
 void        wlan_ap_restart();          // apply a new AP password
 bool        wlan_is_ap_client(IPAddress local);   // request came in through the AP
 void        wlan_connect(int8_t slot);  // -1 = best saved network in the air
+int8_t      wlan_slot();                // slot of the joined network, -1 = none (any task)
 const char* wlan_status();              // short text for the display
 bool        wlan_scan_start();          // refresh the list for the web page
 void        wlan_scan_dump();           // console: print the next scan raw

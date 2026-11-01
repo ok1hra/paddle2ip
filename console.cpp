@@ -4,7 +4,7 @@
 //   help              commands
 //   show              web login, AP name, IP, saved networks
 //   usb               USB network state and the computer's setup command
-//   key               shared key as the oi3.cfg line [RkeyKey=...]
+//   key               shared keys as the oi3.cfg line [RkeyKey=...] (default, WiFi with own server)
 //   resetpass         web/AP password back to the default
 //   pass <new>        set the web/AP password (8-32 chars)
 //   wifi              rescan and join the best saved network
@@ -23,15 +23,27 @@ static void show() {
   else                    con().printf("STA       : not connected (%s)\n", wlan_status());
   if (usbnet_active()) con().printf("USB net   : %s\n", usbnet_up() ? ("http://" + usbnet_ip().toString()).c_str() : "no address");
   con().printf("mDNS      : " MDNS_URL "\n");
-  for (int i = 0; i < WIFI_SLOTS; i++) con().printf("wifi %d    : %s\n", i + 1, g_set.ssid[i][0] ? g_set.ssid[i] : "-");
-  con().printf("server    : %s:%u  key %s\n", g_set.host[0] ? g_set.host : "-", g_set.port, g_set.keySet ? "set" : "NOT SET");
+  for (int i = 0; i < WIFI_SLOTS; i++) {
+    con().printf("wifi %d    : %s", i + 1, g_set.ssid[i][0] ? g_set.ssid[i] : "-");
+    const SrvCfg& S = g_set.slotSrv[i];
+    if (g_set.ssid[i][0] && g_set.own[i])
+      con().printf("  server %s:%u D %u key %s", S.host[0] ? S.host : "-", S.port, S.delayMs, S.keySet ? "set" : "NOT SET");
+    con().println();
+  }
+  const SrvCfg& S = g_set.srv;
+  con().printf("server    : %s:%u D %u key %s (default)\n", S.host[0] ? S.host : "-", S.port, S.delayMs, S.keySet ? "set" : "NOT SET");
 }
 
 static void show_key() {
-  if (!g_set.keySet) { con().println("shared key NOT SET"); return; }
   char hex[33];
-  settings_key_hex(hex);
-  con().printf("[RkeyKey=%s]\n", hex);
+  if (g_set.srv.keySet) { settings_key_hex(g_set.srv.key, hex); con().printf("default : [RkeyKey=%s]\n", hex); }
+  else con().println("default : shared key NOT SET");
+  for (int i = 0; i < WIFI_SLOTS; i++) {
+    const SrvCfg& S = g_set.slotSrv[i];
+    if (!g_set.ssid[i][0] || !g_set.own[i]) continue;
+    if (S.keySet) { settings_key_hex(S.key, hex); con().printf("wifi %d  : [RkeyKey=%s]\n", i + 1, hex); }
+    else con().printf("wifi %d  : shared key NOT SET\n", i + 1);
+  }
 }
 
 // The computer shares its connectivity: NetworkManager "shared" = DHCP + NAT.

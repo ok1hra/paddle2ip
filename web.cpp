@@ -13,6 +13,10 @@
 // mDNS: the page is also at http://paddle2ip.local, over WiFi, the AP and the
 // USB network alike (the USB netif uses the ETH key, see usbnet.cpp).
 //
+// Every WiFi network has a collapsed block of server settings: by default it
+// inherits the Server section (also used over the USB network), "own server"
+// gives it its own host, port, key and delay (prefilled from the default).
+//
 // Save answers with a redirect to the form (post/redirect/get, the result is
 // shown there once), so the browser does not stay on /save. A reboot or an AP
 // restart (new password) waits until the answer has gone out.
@@ -82,8 +86,18 @@ static const char HEAD[] PROGMEM =
   "input[type=checkbox]{width:auto}fieldset{margin-top:1em}code{word-break:break-all}"
   "button{margin-top:1em;padding:.5em 1.2em}.pw{display:flex;gap:.3em}.pw button{margin:0;padding:0 .7em}"
   "#nets div{padding:.35em;border-bottom:1px solid #ccc;cursor:pointer}#nets div:hover{background:#eef}"
-  "#nets span{float:right;color:#666}</style>"
-  "<script>function eye(b){var i=b.previousElementSibling;i.type=i.type=='password'?'text':'password'}</script>"
+  "#nets span{float:right;color:#666}"
+  ".r{margin-top:.6em}.r label{display:flex;align-items:center;gap:.4em;margin-top:.3em}"
+  ".r label>span:first-child{flex:0 0 5.5em}.r label>input,.r .pw{flex:1}.r input[type=checkbox]{flex:none}"
+  "details{margin:.3em 0 0 .4em}summary{cursor:pointer;color:#06c}fieldset.s{border:0;margin:0;padding:0 0 .3em}</style>"
+  "<script>function eye(b){var i=b.parentNode.firstElementChild;i.type=i.type=='password'?'text':'password'}"
+  // new random key in the browser (getRandomValues works without HTTPS), shown for copying
+  "function gen(b){var a=new Uint8Array(16),s='';crypto.getRandomValues(a);"
+  "for(var j=0;j<16;j++)s+=(a[j]<16?'0':'')+a[j].toString(16);var i=b.parentNode.firstElementChild;i.value=s;i.type='text'}"
+  // own server settings of a WiFi slot: a never used block starts as a copy of the default
+  "var SF=['host','port','key','delay'];function own(i){var on=document.getElementById('own'+i).checked;"
+  "document.getElementById('srv'+i).disabled=!on;document.getElementById('sum'+i).textContent='Server: '+(on?'own':'default');"
+  "if(on&&!document.getElementById('host'+i).value)SF.forEach(function(n){document.getElementById(n+i).value=document.getElementById(n).value})}</script>"
   "</head><body><h2 id=title>Paddle2IP</h2>"
   // newer release? The browser asks the web flasher (manifest.json written by
   // release.sh), so Paddle2IP itself needs no internet; offline = no warning.
@@ -98,22 +112,46 @@ static const char HEAD[] PROGMEM =
 
 static void field(String& h, const char* label, const char* name, const String& value,
                   const char* type = "text", const char* extra = "") {
-  h += F("<label>"); h += label;
+  h += F("<label><span>"); h += label; h += F("</span>");
   h += F("<input type="); h += type; h += F(" name="); h += name; h += F(" id="); h += name;
   h += F(" value=\""); h += value; h += F("\" "); h += extra; h += F("></label>");
 }
 
-// password input with a show/hide button
-static void pwfield(String& h, const char* label, const char* name, const String& value, const char* extra = "") {
-  h += F("<label>"); h += label;
+// password input with a show/hide button (and one for a new random key)
+static void pwfield(String& h, const char* label, const char* name, const String& value, const char* extra = "",
+                    bool genBtn = false) {
+  h += F("<label><span>"); h += label; h += F("</span>");
   h += F("<span class=pw><input type=password name="); h += name; h += F(" id="); h += name;
   h += F(" value=\""); h += value; h += F("\" autocomplete=off "); h += extra;
-  h += F("><button type=button onclick=eye(this) title='show / hide'>&#128065;</button></span></label>");
+  h += F("><button type=button onclick=eye(this) title='show / hide'>&#128065;</button>");
+  if (genBtn) h += F("<button type=button onclick=gen(this) title='new random key'>new</button>");
+  h += F("</span></label>");
 }
 
-static void check(String& h, const char* label, const char* name, bool on) {
-  h += F("<label><input type=checkbox name="); h += name; h += on ? F(" checked") : F("");
-  h += F("> "); h += label; h += F("</label>");
+static void check(String& h, const char* label, const char* name, bool on, const char* extra = "") {
+  h += F("<label><input type=checkbox name="); h += name; h += F(" id="); h += name; h += on ? F(" checked ") : F(" ");
+  h += extra; h += F("> "); h += label; h += F("</label>");
+}
+
+// server fields, names with sfx: "" = the default server, "0".. = WiFi slot
+static void srv_fields(String& h, const SrvCfg& S, const char* sfx, bool row) {
+  char n[12], hex[33] = "";
+  snprintf(n, sizeof(n), "host%s", sfx);
+  field(h, row ? "Server" : "Server IP or hostname", n, esc(S.host));
+  snprintf(n, sizeof(n), "port%s", sfx);
+  field(h, row ? "UDP port" : "UDP port (RkeyPort)", n, String(S.port), "number", "min=1 max=65535");
+  if (S.keySet) settings_key_hex(S.key, hex);
+  snprintf(n, sizeof(n), "key%s", sfx);
+  if (row) pwfield(h, S.keySet ? "Key" : "Key (NOT SET)", n, hex, "maxlength=32 placeholder='32 hex, empty = keep'", true);
+  else {
+    h += F("<label>Shared key (RkeyKey): <b>");
+    h += S.keySet ? F("set") : F("NOT SET");
+    h += F("</b></label>");
+    pwfield(h, "", n, hex, "maxlength=32 placeholder='32 hex chars, empty = keep'");
+  }
+  snprintf(n, sizeof(n), "delay%s", sfx);
+  field(h, row ? "Delay ms" : "Playout delay D ms (0 = server default, OI3 RkeyDelayMs; LAN 30, internet 80-150, LTE 200+)",
+        n, String(S.delayMs), "number", "min=0 max=1000");
 }
 
 // network list (scan): a click fills the focused slot if it is empty, else
@@ -147,25 +185,29 @@ static void handle_root() {
   h += F("<fieldset><legend>WiFi networks (the strongest one in range is used)</legend>"
          "<div id=nets>&hellip;</div><button type=button onclick=poll(1)>Scan</button>");
   for (int i = 0; i < WIFI_SLOTS; i++) {
-    char n[8], l[24];
+    char n[8], l[24], sfx[4], js[20];
+    const SrvCfg& S = g_set.slotSrv[i];
+    h += F("<div class=r>");
     snprintf(l, sizeof(l), "%d. SSID", i + 1);
     snprintf(n, sizeof(n), "ssid%d", i);
     field(h, l, n, esc(g_set.ssid[i]), "text", "maxlength=32");
-    snprintf(l, sizeof(l), "%d. password", i + 1);
     snprintf(n, sizeof(n), "pass%d", i);
-    pwfield(h, l, n, esc(g_set.pass[i]), "maxlength=64");
+    pwfield(h, "Password", n, esc(g_set.pass[i]), "maxlength=64");
+    // collapsed: own server settings or the default
+    h += F("<details><summary id=sum"); h += i; h += F(">Server: ");
+    if (g_set.own[i]) { h += F("own "); h += esc(S.host); h += ':'; h += S.port; }
+    else h += F("default");
+    h += F("</summary>");
+    snprintf(n, sizeof(n), "own%d", i);
+    snprintf(js, sizeof(js), "onchange=own(%d)", i);
+    check(h, "own server settings (off = the Server section below)", n, g_set.own[i], js);
+    h += F("<fieldset class=s id=srv"); h += i; h += g_set.own[i] ? F(">") : F(" disabled>");
+    snprintf(sfx, sizeof(sfx), "%d", i);
+    srv_fields(h, S, sfx, true);
+    h += F("</fieldset></details></div>");
   }
-  h += F("</fieldset><fieldset><legend>Server (OI3)</legend>");
-  field(h, "Server IP or hostname", "host", esc(g_set.host));
-  field(h, "UDP port (RkeyPort)", "port", String(g_set.port), "number", "min=1 max=65535");
-  h += F("<label>Shared key (RkeyKey): <b>");
-  h += g_set.keySet ? F("set") : F("NOT SET");
-  h += F("</b></label>");
-  char hex[33] = "";
-  if (g_set.keySet) settings_key_hex(hex);
-  pwfield(h, "", "key", hex, "maxlength=32 placeholder='32 hex chars, empty = keep'");
-  field(h, "Playout delay D ms (0 = server default, OI3 RkeyDelayMs; LAN 30, internet 80-150, LTE 200+)", "delay",
-        String(g_set.delayMs), "number", "min=0 max=1000");
+  h += F("</fieldset><fieldset><legend>Server (OI3), default for every network and the USB network</legend>");
+  srv_fields(h, g_set.srv, "", false);
   h += F("</fieldset><fieldset><legend>Keyer</legend>");
   field(h, "WPM", "wpm", String(g_set.wpm), "number", "min=5 max=60");
   field(h, "Sidetone Hz", "tone", String(g_set.toneHz), "number", "min=300 max=1200");
@@ -191,7 +233,7 @@ static void handle_root() {
   pwfield(h, "Password (8-32 chars)", "webpass", esc(g_set.webPass), "minlength=8 maxlength=32");
   h += F("</fieldset><button>Save</button></form>"
          "<form method=post action=/genkey onsubmit=\"return confirm('Replace the shared key? The server (OI3 RkeyKey) must get the new key too.')\">"
-         "<button>Generate new key</button></form>");
+         "<button>Generate new default key</button></form>");
   h += F("<p>Firmware update: <a href=" FLASH_URL " target=_blank>web flasher</a> "
          "(Chrome / Edge, Dial on USB; the settings are kept) &middot; <a href=" FW_URL " target=_blank>GitHub</a></p>");
   h += F("<script>var AUTOSCAN="); h += ap ? '1' : '0'; h += F(",SLOTS=" STR(WIFI_SLOTS) ";</script>");
@@ -229,6 +271,25 @@ static bool copy_arg(const char* name, char* dst, size_t n, bool trim) {
   return true;
 }
 
+// server fields (see srv_fields); a malformed key is reported in msg
+static void parse_srv(SrvCfg& s, const char* sfx, const char* what, String& msg) {
+  char n[12];
+  snprintf(n, sizeof(n), "host%s", sfx);
+  if (copy_arg(n, s.host, sizeof(s.host), true)) peerChanged = true;
+  snprintf(n, sizeof(n), "port%s", sfx);
+  long p = server.arg(n).toInt();
+  if (p >= 1 && p <= 65535) s.port = (uint16_t)p;
+  snprintf(n, sizeof(n), "key%s", sfx);
+  String v = server.arg(n); v.trim();
+  if (v.length()) {
+    if (settings_parse_key(v.c_str(), s.key)) s.keySet = true;
+    else { msg += F("<p style=color:red>"); msg += what; msg += F(" ignored: needs 32 hex chars, not all zero.</p>"); }
+  }
+  snprintf(n, sizeof(n), "delay%s", sfx);
+  long d = server.arg(n).toInt();
+  s.delayMs = (d <= 0) ? 0 : (uint16_t)constrain(d, 10, DELAY_MAX);
+}
+
 static void handle_save() {
   if (!auth()) return;
   bool reboot = false, apRestart = false;
@@ -240,20 +301,19 @@ static void handle_save() {
     if (copy_arg(n, g_set.ssid[i], sizeof(g_set.ssid[i]), true)) reboot = true;
     snprintf(n, sizeof(n), "pass%d", i);
     if (copy_arg(n, g_set.pass[i], sizeof(g_set.pass[i]), false)) reboot = true;
-    if (!g_set.ssid[i][0]) g_set.pass[i][0] = 0;
+    // own server: a disabled (inheriting) block is not sent, its values stay stored
+    snprintf(n, sizeof(n), "own%d", i);
+    bool own = server.hasArg(n) && g_set.ssid[i][0];
+    if (own != g_set.own[i]) { g_set.own[i] = own; peerChanged = true; }
+    if (own) {
+      char sfx[4], what[16];
+      snprintf(sfx, sizeof(sfx), "%d", i);
+      snprintf(what, sizeof(what), "WiFi %d key", i + 1);
+      parse_srv(g_set.slotSrv[i], sfx, what, msg);
+    }
+    if (!g_set.ssid[i][0]) { g_set.pass[i][0] = 0; memset(&g_set.slotSrv[i], 0, sizeof(SrvCfg)); g_set.slotSrv[i].port = 5690; }
   }
-
-  if (copy_arg("host", g_set.host, sizeof(g_set.host), true)) peerChanged = true;
-  long p = server.arg("port").toInt();
-  if (p >= 1 && p <= 65535) g_set.port = (uint16_t)p;
-
-  v = server.arg("key"); v.trim();
-  if (v.length()) {
-    if (settings_parse_key(v.c_str(), g_set.key)) g_set.keySet = true;
-    else msg += F("<p style=color:red>Key ignored: needs 32 hex chars, not all zero.</p>");
-  }
-  long d = server.arg("delay").toInt();
-  g_set.delayMs = (d <= 0) ? 0 : (uint16_t)constrain(d, 10, DELAY_MAX);
+  parse_srv(g_set.srv, "", "Key", msg);
 
   long w = server.arg("wpm").toInt();   if (w) g_set.wpm = constrain(w, WPM_MIN, WPM_MAX);
   long t = server.arg("tone").toInt();  if (t) { g_set.toneHz = constrain(t, TONE_MIN, TONE_MAX); keyer_set_tone(g_set.toneHz); }
@@ -305,11 +365,11 @@ static void handle_genkey() {
   if (!auth()) return;
   uint8_t k[16];
   do { esp_fill_random(k, sizeof(k)); } while (!(k[0] | k[1] | k[2] | k[3]));
-  memcpy(g_set.key, k, 16);
-  g_set.keySet = true;
+  memcpy(g_set.srv.key, k, 16);
+  g_set.srv.keySet = true;
   settings_save();
   char hex[33];
-  settings_key_hex(hex);
+  settings_key_hex(g_set.srv.key, hex);
   String h = FPSTR(HEAD);
   h += F("<p>New key stored in Paddle2IP. Put this line into <b>oi3.cfg</b> on the OI3 SD card "
          "(the key stays visible on the setup page and via the serial command <code>key</code>):</p>"

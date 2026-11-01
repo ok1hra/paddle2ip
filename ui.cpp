@@ -102,9 +102,10 @@ static void apply_steps(int s) {
       g_set.vol = clampi(v, VOL_MIN, VOL_MAX);
       break;
     }
-    case F_DELAY: {                               // 0 = OI3 default, else 10..1000 ms
-      int d = g_set.delayMs + 10 * s;
-      g_set.delayMs = (d < 10) ? 0 : clampi(d, 10, DELAY_MAX);
+    case F_DELAY: {                               // 0 = OI3 default, else 10..1000 ms; of the server in use
+      SrvCfg& S = srv_cur();
+      int d = S.delayMs + 10 * s;
+      S.delayMs = (d < 10) ? 0 : clampi(d, 10, DELAY_MAX);
       break;
     }
     case F_MODE: if (s & 1) g_set.mode = (g_set.mode == 'A') ? 'B' : 'A'; break;
@@ -180,16 +181,22 @@ static void choose_take() {
 // ---------------- server address ----------------
 static uint32_t resolveMs = (uint32_t)-60000;   // resolve at once after boot
 static bool     resolveOk = false;
+static const SrvCfg* peerSrv = nullptr;          // whose host the peer address is
 
 static void peer_service(bool force) {
   uint32_t ms = millis();
+  const SrvCfg& S = srv_cur();
+  if (&S != peerSrv) {                           // another network, another server: forget the old address
+    peerSrv = &S; force = true;
+    net_set_peer(0); resolveOk = false;
+  }
   if (!force && ms - resolveMs < (resolveOk ? 60000u : 3000u)) return;
   resolveMs = ms;
   IPAddress ip;
-  if (!g_set.host[0]) { net_set_peer(0); resolveOk = false; return; }
-  if (ip.fromString(g_set.host)) { net_set_peer((uint32_t)ip); resolveOk = true; return; }
+  if (!S.host[0]) { net_set_peer(0); resolveOk = false; return; }
+  if (ip.fromString(S.host)) { net_set_peer((uint32_t)ip); resolveOk = true; return; }
   if (!WiFi.isConnected() && !usbnet_up()) return;
-  if (WiFi.hostByName(g_set.host, ip) == 1 && (uint32_t)ip != 0) { net_set_peer((uint32_t)ip); resolveOk = true; }
+  if (WiFi.hostByName(S.host, ip) == 1 && (uint32_t)ip != 0) { net_set_peer((uint32_t)ip); resolveOk = true; }
   else resolveOk = false;                         // keep the last known address
 }
 
@@ -198,7 +205,7 @@ static const char* warning(const LinkState& L, uint16_t* col) {
   *col = TFT_RED;
   if (usbnet_failed() && millis() < 60000) { *col = TFT_ORANGE; return "USB NET FAILED"; }
   if (rebootAfterSave)          { *col = TFT_ORANGE; return "REBOOT..."; }
-  if (!g_set.keySet)            return "NO KEY";
+  if (!srv_cur().keySet)       return "NO KEY";
   if (!L.wifi && !L.usb) {
     if (!usbnet_active() || usbnet_fallback()) return "NO WIFI";
     *col = TFT_ORANGE;                           // the computer does not share (yet)
@@ -407,7 +414,11 @@ template <class G> static void draw_main(G& g, const LinkState& L) {
   switch (func) {
     case F_TONE:  label = "TONE Hz";  val = g_set.toneHz; break;
     case F_VOL:   label = g_set.vol ? "VOLUME %" : "VOLUME (off)"; val = g_set.vol; break;
-    case F_DELAY: label = g_set.delayMs ? "DELAY ms" : "DELAY (server)"; val = g_set.delayMs ? g_set.delayMs : L.delayMs; break;
+    case F_DELAY: {
+      uint16_t d = srv_cur().delayMs;
+      label = d ? "DELAY ms" : "DELAY (server)"; val = d ? d : L.delayMs;
+      break;
+    }
     case F_MODE:  label = "IAMBIC"; num = false; txt[0] = g_set.mode; txt[1] = 0; break;
     case F_SEND:  label = keyer_msg_active() ? "sending..." : "turn = send"; num = false; strcpy(txt, "TEST"); break;
     case F_ROT:   label = "ROTATE (deg)"; val = g_set.rot180 ? 180 : 0; break;
@@ -441,7 +452,7 @@ template <class G> static void draw_main(G& g, const LinkState& L) {
     snprintf(s, sizeof(s), "R%ld/%ld D%u L%u/%u", (long)(L.rttUs / 1000), (long)(L.rttMinUs / 1000),
              L.delayMs, L.lostEv, L.lateEv);
   else
-    snprintf(s, sizeof(s), "R-- D%u", L.fresh ? L.delayMs : g_set.delayMs);
+    snprintf(s, sizeof(s), "R-- D%u", L.fresh ? L.delayMs : srv_cur().delayMs);
   draw_halo(g, s, 120, 183, TFT_LIGHTGREY);       // may sit on the TX glow
   draw_signal(g, L);
 
@@ -569,7 +580,8 @@ template <class G> static void draw_info(G& g, const LinkState& L) {
   } else { snprintf(s, sizeof(s), "STA %.22s", wlan_status()); line(s); }
   // mDNS name, while a network has us; only if the 4 lines below still fit
   if ((sta || L.usb) && y <= 157 - 4 * 15) { g.setTextColor(TFT_CYAN); line(MDNS_URL); g.setTextColor(TFT_WHITE); }
-  snprintf(s, sizeof(s), "SRV %.24s:%u", g_set.host[0] ? g_set.host : "-", g_set.port); line(s);
+  const SrvCfg& S = srv_cur();
+  snprintf(s, sizeof(s), "SRV %.24s:%u", S.host[0] ? S.host : "-", S.port); line(s);
   snprintf(s, sizeof(s), "sessID %04X tx %lu", net_session(), (unsigned long)L.txPkts); line(s);
   snprintf(s, sizeof(s), "bad tag %lu | %c key%s", (unsigned long)L.badTag, g_set.mode, g_set.swap ? " swap" : ""); line(s);
   snprintf(s, sizeof(s), "login %s / %s", WEB_USER, g_set.webPass); line(s);
@@ -581,7 +593,7 @@ template <class G> static void draw_info(G& g, const LinkState& L) {
     snprintf(s, sizeof(s), "R %ld/%ld RTT last/min ms", (long)(L.rttUs / 1000), (long)(L.rttMinUs / 1000));
   else strcpy(s, "R -- RTT last/min ms");
   g.drawString(s, 120, 174);
-  snprintf(s, sizeof(s), "D %u playout delay ms", L.fresh ? L.delayMs : g_set.delayMs);
+  snprintf(s, sizeof(s), "D %u playout delay ms", L.fresh ? L.delayMs : S.delayMs);
   g.drawString(s, 120, 189);
   if (L.fresh) snprintf(s, sizeof(s), "L %u/%u lost/late edges", L.lostEv, L.lateEv);
   else         strcpy(s, "L -/- lost/late edges");

@@ -40,8 +40,8 @@ void setup() {
   bool forceSetup = digitalRead(42) == LOW;   // button held at power-on
 
   settings_load();
-  Serial.printf("%s  wpm=%u D=%u key=%s host=%s\n", FW_VERSION, g_set.wpm, g_set.delayMs,
-                g_set.keySet ? "set" : "NOT SET", g_set.host);
+  Serial.printf("%s  wpm=%u D=%u key=%s host=%s\n", FW_VERSION, g_set.wpm, g_set.srv.delayMs,
+                g_set.srv.keySet ? "set" : "NOT SET", g_set.srv.host);
   Serial.println("serial console: type 'help' (show / resetpass / pass / wifi / scan / reboot)");
 
   TaskHandle_t net = net_begin();  // core 0

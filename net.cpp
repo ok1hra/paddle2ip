@@ -33,7 +33,10 @@ static uint32_t rttWinMs = 0;
 
 static inline uint32_t now_us() { return (uint32_t)esp_timer_get_time(); }
 
-void     net_set_peer(uint32_t ip) { peerIp = ip; }
+void     net_set_peer(uint32_t ip) {
+  if (ip != peerIp) nonce = 0;                   // another server: start like after boot
+  peerIp = ip;
+}
 uint16_t net_session() { return session; }
 
 void net_get(LinkState* out) {
@@ -63,7 +66,8 @@ static bool sock_open() {
 
 static void send_key() {
   uint32_t ip = peerIp;
-  if (sock < 0 || ip == 0 || !g_set.keySet) return;
+  const SrvCfg& S = srv_cur();
+  if (sock < 0 || ip == 0 || !S.keySet) return;
   uint8_t buf[sizeof(RkeyKeyHdr) + 4 * RKEY_MAX_EV + RKEY_TAG_LEN];
   uint32_t ev[RKEY_MAX_EV];
   uint16_t idx0;
@@ -80,15 +84,15 @@ static void send_key() {
   h.seq     = ++seq;
   h.nonce   = nonce;
   h.evIdx0  = idx0;
-  h.delayMs = g_set.delayMs;
+  h.delayMs = S.delayMs;
   h.tSend   = now_us();                           // after collect: tSend >= every edge time
   memcpy(buf, &h, sizeof(h));
   memcpy(buf + sizeof(h), ev, 4u * n);
-  uint16_t len = rkey_sign(g_set.key, buf, sizeof(h) + 4u * n);
+  uint16_t len = rkey_sign(S.key, buf, sizeof(h) + 4u * n);
 
   sockaddr_in to = {};
   to.sin_family = AF_INET;
-  to.sin_port = htons(g_set.port);
+  to.sin_port = htons(S.port);
   to.sin_addr.s_addr = ip;
   if (sendto(sock, buf, len, 0, (sockaddr*)&to, sizeof(to)) == len) {
     portENTER_CRITICAL(&lsMux); ls.txPkts++; portEXIT_CRITICAL(&lsMux);
@@ -100,7 +104,8 @@ static void on_status(const uint8_t* buf, int n, uint32_t arrive) {
   RkeyStatus st;
   memcpy(&st, buf, sizeof(st));
   if (st.magic != RKEY_MAGIC || st.ver != RKEY_VER || st.type != RKEY_T_STATUS) return;
-  if (!g_set.keySet || !rkey_verify(g_set.key, buf, (uint16_t)n)) {
+  const SrvCfg& S = srv_cur();
+  if (!S.keySet || !rkey_verify(S.key, buf, (uint16_t)n)) {
     portENTER_CRITICAL(&lsMux); ls.badTag++; portEXIT_CRITICAL(&lsMux);
     return;
   }

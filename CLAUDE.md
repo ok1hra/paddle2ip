@@ -66,6 +66,15 @@ a measured one). The server plays each edge at `t_sender + min_latency + D`
   join of the strongest after 10 s unless the encoder was turned); only until
   the first join, re-joins later are automatic. No scanning while connected
   unless the web page asks. `setAutoReconnect(false)`; own re-join logic.
+- Server settings per WiFi slot: `g_set.srv` is the default (USB network and
+  every slot without `own[i]`), `slotSrv[i]` used when `own[i]`; all-or-nothing,
+  not per field. `srv_cur()` picks by `wlan_slot()` (joined slot, any task);
+  the struct is `SrvCfg` (Arduino has an abstract `Server` class). A change of
+  the server in use clears the peer address (ui.cpp) and the nonce (net.cpp).
+  NVS keys `host`/`port`/`key`/`keyset`/`delay` + slot digit, `own0..3`.
+  Web: a collapsed `<details>` per SSID, disabled fieldset while inheriting
+  (not posted, own values stay stored); enabling copies the default into a
+  never used block; *new* = random key from the browser.
 - Web: basic auth `admin` / webPass; clients of the own AP skip auth (the AP
   already needs the same WPA2 password, and captive-portal windows cannot do
   basic auth). WiFi/web passwords are prefilled (user wants show/hide);
