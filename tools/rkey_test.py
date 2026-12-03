@@ -86,6 +86,11 @@ def selftest():
 # ---------------------------------------------------------------- helpers
 
 
+def s32(x):
+    """uint32 difference as a signed number."""
+    return ((x + 0x80000000) & 0xFFFFFFFF) - 0x80000000
+
+
 def now_us():
     return (time.monotonic_ns() // 1000) & 0xFFFFFFFF
 
@@ -204,12 +209,13 @@ class Sender:
             first = n
             while first > 0 and n - first < MAX_EV:
                 et, ed = self.edges[first - 1]
-                newest_down = first == n and ed
-                if not newest_down and ((t - et) & 0xFFFFFFFF) >= 500000:
+                # a key-down whose mark still runs: newest edge, or its key-up ahead
+                open_mark = ed and (first == n or s32(t - self.edges[first][0]) < 0)
+                if not open_mark and s32(t - et) >= 500000:
                     break
                 first -= 1
             ev = self.edges[first:n]
-            active = n and ((t - self.edges[-1][0]) & 0xFFFFFFFF) < 2000000
+            active = n and s32(t - self.edges[-1][0]) < 2000000
             if seq is None:
                 self.seq += 1
                 seq = self.seq
@@ -248,15 +254,18 @@ class Sender:
         todo = text_edges(text, self.args.wpm, t0)
         last_send = 0
         i = 0
-        while i < len(todo) or ((now_us() - todo[-1][0]) & 0xFFFFFFFF) < 1000000:
+        while i < len(todo) or s32(now_us() - todo[-1][0]) < 1000000:
             t = now_us()
             fire = False
-            while i < len(todo) and ((t - todo[i][0]) & 0xFFFFFFFF) < 0x80000000:
+            while i < len(todo) and s32(t - todo[i][0]) >= 0:
                 with self.lock:
                     self.edges.append(todo[i])
+                    if todo[i][1] and i + 1 < len(todo):   # key-up goes out with its key-down
+                        i += 1
+                        self.edges.append(todo[i])
                 i += 1
                 fire = True
-            active = self.edges and ((t - self.edges[-1][0]) & 0xFFFFFFFF) < 2000000
+            active = self.edges and s32(t - self.edges[-1][0]) < 2000000
             hb = 20000 if active else 100000
             if fire or ((t - last_send) & 0xFFFFFFFF) >= hb:
                 self.send(self.build(t))

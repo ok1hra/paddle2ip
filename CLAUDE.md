@@ -32,10 +32,17 @@ a measured one). The server plays each edge at `t_sender + min_latency + D`
   WireGuard) and publish() goes to everyone. Do not use TrxNet here either.
 - OI3 emits edges from a Timer1 compare ISR (4 µs); blocking keyer timing in
   the OI3 would add jitter.
+- Key-up ahead: a paddle element's length is fixed when it starts, so its
+  key-up edge (time `kEnd`, ahead of `tSend`) goes into the same packet as its
+  key-down (keyer.cpp `start_mark`); the sidetone still follows real time
+  (`key_out`). A drop-out stretches only the following gap, never a mark (the
+  gap is 1 dit if the operator keys on, else open). Straight key: key-up when
+  it happens. Wire-compatible both ways, `RKEY_VER` unchanged (user's idea).
 - Late key-down shifts the rest of the over (gap stretches, mark keeps its
   length). Clock drift is corrected only in gaps, max 1.5 ms per mark start.
   Both devices have crystals (OI3 confirmed: crystal, not a resonator).
-- Safety on the server: immediate key-up + mute on link timeout, max
+- Safety on the server: immediate key-up + mute on link timeout (only when no
+  key-up is queued: a queued one ends the mark on time), max
   key-down, edge gap beyond redundancy, stale packet, interlock, rig not in
   CW/CW-R, tune. Unmute only at a word boundary (newest edge a key-up older
   than 5 dits) or when the sender is idle.
@@ -44,9 +51,10 @@ a measured one). The server plays each edge at `t_sender + min_latency + D`
   a new session is accepted only with a valid nonce; `seq` must increase.
 - Client send rules: packet on every edge; heartbeat 20 ms if any edge in the
   last 2 s, else 100 ms; edges of the last 500 ms, max 8, **plus always the
-  newest edge while the key is down** (otherwise a dah at 5 WPM, 720 ms, would
+  key-down of a mark that still runs** (otherwise a dah at 5 WPM, 720 ms, would
   produce `nev = 0` = "idle" mid-mark); `tSend` taken after collecting the
-  edges (OI3 compares `tSend − t_last` signed for the word gap).
+  edges (OI3 compares `tSend − t_last` signed for the word gap, the announced
+  key-up is ahead of `tSend`). `keyer_idle_us()` is 0 while that key-up is ahead.
 - Session id is generated after WiFi is up (true RNG with the radio on). A
   repeated session id after a reboot would make the OI3 drop all packets
   (seq restarts at 1).
@@ -209,6 +217,9 @@ a measured one). The server plays each edge at `t_sender + min_latency + D`
    standby): one network menu with WiFi + USB network, WiFi off from the
    USB choice with a 20 s DHCP wait, `USB: NO DHCP` / `USB: NO LINK` warnings. No OI3 change:
    `rkey.ino` takes the peer address from every authenticated packet.
+11. Key-up ahead (user's idea: the keyer knows dot/dash when it starts): both
+   edges of a paddle element go out at its start; OI3 link timeout does not cut
+   a mark whose key-up is queued. rkey_sim `PRE=0` = old sender for comparison.
 
 ## Open items
 

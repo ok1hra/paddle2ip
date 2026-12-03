@@ -87,9 +87,10 @@ SrvCfg& srv_cur();
 void     keyer_begin(TaskHandle_t notifyOnEdge);
 void     keyer_set_tone(uint16_t hz);           // any task
 // Edges for the next KEY packet: those of the last 500 ms (max 8), and always
-// the newest one while the key is down. Returns count, fills idx0.
+// the key-down of a mark that still runs. A paddle mark's key-up is in the ring
+// from the mark start on (time ahead of now). Returns count, fills idx0.
 uint8_t  keyer_collect(uint32_t nowUs, uint32_t* ev, uint16_t* idx0);
-uint32_t keyer_idle_us(uint32_t nowUs);         // time since the last edge (0xFFFFFFFF = never)
+uint32_t keyer_idle_us(uint32_t nowUs);         // time since the last edge, 0 while keyed (0xFFFFFFFF = never)
 bool     keyer_key_down();
 void     keyer_send_test();                     // play "TEST" (a paddle aborts it)
 bool     keyer_msg_active();

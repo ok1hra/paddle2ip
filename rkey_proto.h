@@ -6,6 +6,10 @@
 // edge times. It sends those times (its own µs clock), never sampled audio.
 // The receiver replays every edge at  t_sender + offset + playout_delay,
 // so element lengths are reproduced exactly regardless of network jitter.
+// An element's length is known when it starts, so the sender puts its key-up
+// edge into the same packet as its key-down (a time ahead of tSend): a
+// drop-out can then stretch only the following gap, never a mark. A straight
+// key sends its key-up when it happens.
 //
 // Robustness: each KEY packet repeats the last RKEY_MAX_EV edges, so up to
 // ~RKEY_MAX_EV-1 consecutive lost packets lose nothing. No retransmits, no TCP.

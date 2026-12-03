@@ -85,7 +85,8 @@ static void send_key() {
   h.nonce   = nonce;
   h.evIdx0  = idx0;
   h.delayMs = S.delayMs;
-  h.tSend   = now_us();                           // after collect: tSend >= every edge time
+  h.tSend   = now_us();                           // after collect: tSend >= every edge time except
+                                                  // the key-up of a running mark (announced ahead)
   memcpy(buf, &h, sizeof(h));
   memcpy(buf + sizeof(h), ev, 4u * n);
   uint16_t len = rkey_sign(S.key, buf, sizeof(h) + 4u * n);

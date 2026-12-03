@@ -8,7 +8,8 @@
 #include "shared.h"
 int g_pin[64];
 Settings g_set;
-void ledcWrite(uint8_t, uint32_t) {}
+static bool g_tone = false;                      // sidetone on (buzzer channel duty > 0)
+void ledcWrite(uint8_t ch, uint32_t duty) { if (ch == 0) g_tone = duty > 0; }
 #include "../../keyer.cpp"
 
 struct P { int ms; int dit; int dah; };          // paddle state from this ms on
@@ -17,7 +18,7 @@ static std::string run(char mode, const std::vector<P>& ps, int endms, int testA
   g_set.wpm = 20; g_set.mode = mode; g_set.vol = 25; g_set.swap = false; g_set.skEnable = false;
   for (int i = 0; i < 64; i++) g_pin[i] = 1;
   kState = K_IDLE; ditBuf = dahBuf = 0; beingSent = 0; lastSent = 1; iambicAFlag = 0;
-  nextIdx = 0; edgeCount = 0; msg = nullptr; msgReq = false;
+  nextIdx = 0; edgeCount = 0; lastEdgeUs = 0; keyDown = false; msg = nullptr; msgReq = false;
   size_t k = 0; uint32_t seen = 0, lastT = 0; bool lastD = false, first = true;
   std::string out;
   for (int ms = 0; ms < endms; ms++) {
@@ -83,6 +84,32 @@ int main() {
     bool ok = got == t.want;
     fails += !ok;
     printf("%s  %-30s '%s'%s%s\n", ok ? "PASS" : "FAIL", t.name, got.c_str(), ok ? "" : "  want: ", ok ? "" : t.want);
+  }
+  // key-up announced at the mark start, sidetone still follows the real time
+  {
+    run('B', {}, 0);
+    g_set.wpm = 5; g_tone = false;                 // dit 240 ms, dah 720 ms
+    bool ok = true; int toneOn = -1, toneOff = -1;
+    uint32_t col[RKEY_MAX_EV]; uint16_t idx0 = 0; uint8_t n600 = 0, n1000 = 0;
+    uint32_t idle300 = 1;
+    for (int ms = 0; ms < 1500; ms++) {
+      g_pin[PIN_DIT] = 1; g_pin[PIN_DAH] = ms < 10 ? 0 : 1;    // one dah
+      uint32_t now = 1000000u + ms * 1000u + 137;
+      keyer_tick(now);
+      if (ms == 0) {                               // both edges in the ring at once
+        ok &= edgeCount == 2 && RKEY_EV_DOWN(ring[0]) && !RKEY_EV_DOWN(ring[1])
+              && RKEY_EV_TIME(ring[1]) - RKEY_EV_TIME(ring[0]) == 720000u;
+      }
+      if (g_tone && toneOn < 0) toneOn = ms;
+      if (!g_tone && toneOn >= 0 && toneOff < 0) toneOff = ms;
+      if (ms == 300) idle300 = keyer_idle_us(now);
+      if (ms == 600) { n600 = keyer_collect(now, col, &idx0); ok &= n600 == 2 && idx0 == 0; }
+      if (ms == 1000) n1000 = keyer_collect(now, col, &idx0);  // 280 ms after the end: key-up only
+    }
+    ok &= toneOn == 0 && toneOff == 720 && idle300 == 0 && n1000 == 1;
+    fails += !ok;
+    printf("%s  %-30s edges=%u tone %d..%d ms idle@300=%u collect@600=%u @1000=%u\n", ok ? "PASS" : "FAIL",
+           "dah 5 WPM: key-up ahead", (unsigned)edgeCount, toneOn, toneOff, (unsigned)idle300, n600, n1000);
   }
   printf(fails ? "%d FAILED\n" : "all passed\n", fails);
   return fails ? 1 : 0;

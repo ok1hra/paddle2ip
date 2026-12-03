@@ -9,6 +9,11 @@
 // first element after idle starts at the tick that saw the paddle. These ideal
 // times go into the KEY packets; the sidetone follows them within one tick.
 //
+// An element's length is fixed when it starts, so its key-up edge is put into
+// the ring together with its key-down (a time in the future): the server then
+// plays the whole mark even if the link drops in the middle of it, and only the
+// following gap can stretch. The straight key sends its key-up when it happens.
+//
 // Test message: the UI can start "TEST", played with the same ideal timing;
 // any paddle or the straight key aborts it (the current element is finished).
 //
@@ -37,8 +42,8 @@ static portMUX_TYPE edgeMux = portMUX_INITIALIZER_UNLOCKED;
 static uint32_t ring[EDGE_RING];
 static uint16_t nextIdx   = 0;                   // index of the next edge (session-wide)
 static uint32_t edgeCount = 0;                   // total edges since boot
-static uint32_t lastEdgeUs = 0;
-static volatile bool keyDown = false;
+static uint32_t lastEdgeUs = 0;                  // newest edge time (may be ahead of now)
+static volatile bool keyDown = false;            // actual key state (sidetone), not the newest edge
 static TaskHandle_t netTask = nullptr;
 
 static uint32_t vol_duty(uint8_t vol) {
@@ -95,8 +100,7 @@ void keyer_trace_clear() {
   portEXIT_CRITICAL(&edgeMux);
 }
 
-static void emit(uint32_t t, bool down) {
-  sidetone(down);
+static void emit(uint32_t t, bool down) {        // edge into the ring only
   uint32_t ev = (t & ~1u) | (down ? 1u : 0u);
   portENTER_CRITICAL(&edgeMux);
   trace_edge(t, down);
@@ -104,8 +108,15 @@ static void emit(uint32_t t, bool down) {
   nextIdx++;
   edgeCount++;
   lastEdgeUs = t;
-  keyDown = down;
   portEXIT_CRITICAL(&edgeMux);
+}
+
+static void key_out(bool down) {                 // actual key state, now
+  sidetone(down);
+  keyDown = down;
+}
+
+static void notify_net() {
   if (netTask) xTaskNotifyGive(netTask);          // send a KEY packet now
 }
 
@@ -114,10 +125,15 @@ uint8_t keyer_collect(uint32_t nowUs, uint32_t* ev, uint16_t* idx0) {
   uint32_t avail = edgeCount < EDGE_RING ? edgeCount : EDGE_RING;
   uint16_t i = nextIdx;
   uint8_t  k = 0;
+  uint32_t newer = 0;                             // the edge after e (k > 0)
   while (k < RKEY_MAX_EV && k < avail) {
     uint32_t e = ring[(uint16_t)(i - 1) & (EDGE_RING - 1)];
-    bool keepDown = (k == 0) && RKEY_EV_DOWN(e);  // never report "idle" while the key is down
-    if (!keepDown && (int32_t)(nowUs - RKEY_EV_TIME(e)) >= 500000) break;
+    // A key-down whose mark still runs (straight key: newest edge; paddle: its
+    // key-up is still ahead) is always sent, never "idle" while the key is down
+    // (a dah at 5 WPM is 720 ms). Future key-ups are younger than 500 ms anyway.
+    bool open = RKEY_EV_DOWN(e) && (k == 0 || (int32_t)(nowUs - RKEY_EV_TIME(newer)) < 0);
+    if (!open && (int32_t)(nowUs - RKEY_EV_TIME(e)) >= 500000) break;
+    newer = e;
     i--; k++;
   }
   for (uint8_t j = 0; j < k; j++) ev[j] = ring[(uint16_t)(i + j) & (EDGE_RING - 1)];
@@ -131,7 +147,7 @@ uint32_t keyer_idle_us(uint32_t nowUs) {
   uint32_t r = edgeCount ? (nowUs - lastEdgeUs) : 0xFFFFFFFFu;
   bool down = keyDown;
   portEXIT_CRITICAL(&edgeMux);
-  return down ? 0 : r;
+  return (down || (int32_t)r < 0) ? 0 : r;        // key-up still ahead = not idle
 }
 
 bool keyer_key_down() { return keyDown; }
@@ -188,6 +204,14 @@ static void check_paddles_cmos(uint32_t elapsed, uint32_t total) {
   }
 }
 
+// Mark kStart..kEnd: both edges go out now, the key-up announced ahead.
+static void start_mark() {
+  emit(kStart, true);
+  emit(kEnd, false);
+  key_out(true);
+  notify_net();
+}
+
 // Start the next element at ideal time t if a paddle asks for one.
 static bool start_element(uint32_t t) {
   check_paddles();
@@ -200,7 +224,7 @@ static bool start_element(uint32_t t) {
   kStart = t;
   kEnd   = t + (ty == 1 ? 1u : 3u) * dit_us();
   kState = K_MARK;
-  emit(t, true);
+  start_mark();
   return true;
 }
 
@@ -212,7 +236,7 @@ static bool msg_element(uint32_t t) {
   kStart = t;
   kEnd   = t + (ty == 1 ? 1u : 3u) * dit_us();
   kState = K_MARK;
-  emit(t, true);
+  start_mark();
   return true;
 }
 
@@ -227,18 +251,18 @@ static void keyer_tick(uint32_t now) {
   for (uint8_t guard = 0; guard < 6; guard++) {   // a late tick may cross several phase ends
     switch (kState) {
       case K_IDLE:
-        if (sk) { kState = K_STRAIGHT; emit(now, true); return; }
+        if (sk) { kState = K_STRAIGHT; emit(now, true); key_out(true); notify_net(); return; }
         if (start_element(now)) return;
         if (msgReq) { msgReq = false; msg = MSG_TEST; msg_element(now); }
         return;
 
       case K_STRAIGHT:                            // measured times; the paddle waits
-        if (!sk) { emit(now, false); kState = K_IDLE; }
+        if (!sk) { emit(now, false); key_out(false); notify_net(); kState = K_IDLE; }
         return;
 
       case K_MARK:
         if ((int32_t)(now - kEnd) < 0) { check_paddles_cmos(now - kStart, kEnd - kStart); return; }
-        emit(kEnd, false);
+        key_out(false);                           // key-up edge was sent with the key-down
         kStart = kEnd;
         kEnd   = kStart + dit_us();               // inter-element gap
         if (msg && *msg == ' ') { msg++; kEnd += 2 * dit_us(); }   // letter gap

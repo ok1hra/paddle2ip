@@ -790,6 +790,13 @@ without jitter plus the clock offset between the two devices; `D` absorbs the
 jitter. Because every edge of a character gets the same offset, element
 lengths are reproduced exactly.
 
+The keyer knows how long a dot or a dash will be when it starts, so the
+key-up edge of a paddle element is sent together with its key-down (a time
+ahead of `tSend`). The server queues both: a drop-out during the mark cannot
+stretch it, only the following gap waits for the next key-down (a short
+1-dit gap if the operator keys on, otherwise a longer one). The straight key
+sends its key-up when it happens.
+
 ### Transport
 
 - UDP, server port default **5690**. The server sends STATUS back to the
@@ -824,11 +831,13 @@ Client send rules (what a server can rely on):
 
 - a packet immediately on every edge;
 - a heartbeat every 20 ms while ACTIVE, every 100 ms when idle;
-- each packet repeats the edges of the last 500 ms (max 8), and always the
-  newest edge while the key is down, so up to ~7 consecutive lost packets lose
-  nothing;
+- a paddle element's key-up goes out together with its key-down, stamped with
+  the element's end time (ahead of `tSend`);
+- each packet repeats the edges of the last 500 ms (max 8), the key-up of a
+  running mark, and always the key-down of a mark that still runs, so up to
+  ~7 consecutive lost packets lose nothing;
 - edge indices grow for the whole session; `tSend` is never older than any
-  edge in the packet.
+  edge in the packet except a key-up announced ahead.
 
 ### STATUS packet (server → client)
 
@@ -913,7 +922,8 @@ on KEY packet:
   shift the offset of the rest of the over by the lateness (the gap absorbs
   it, the mark keeps its length) and add the lateness to an adaptive extra
   delay (cap ~500 ms) that decays by ¼ at each new over.
-- A late key-up is played immediately.
+- A late key-up (straight key) is played immediately. A key-up announced
+  ahead is simply queued after its key-down.
 - Emit edges from a hardware timer, not from the main loop (OI3: Timer1
   compare ISR, 4 µs resolution). Keep the queue monotonic.
 
@@ -921,7 +931,9 @@ on KEY packet:
 
 Release the key immediately, drop queued edges and **mute** when:
 
-- no packet for the link timeout while the key is down (OI3: 300 ms);
+- no packet for the link timeout while the key is down and no key-up is
+  queued (OI3: 300 ms). A queued key-up ends the mark on time; no new mark
+  starts on a timed-out link;
 - one key-down lasts longer than the maximum (OI3: 3 s);
 - edges are lost beyond the redundancy (index gap);
 - a stale packet arrives;
@@ -950,7 +962,8 @@ last key-up, then let the sequencer apply its tail.
 - [ ] `tools/rkey_test.py attack <server>` passes all checks
 - [ ] `tools/rkey_test.py send <server> --loss 0.2 --jitter 40` keys clean CW
       (check with a second receiver or a scope on the key line)
-- [ ] pulling the network cable mid-mark releases the key within the link timeout
+- [ ] pulling the network cable mid-mark still ends a paddle mark at its length,
+      and a straight-key mark within the link timeout
 - [ ] a Paddle2IP shows the server's mode, frequency, RTT and a green ring
 
 ### Protocol changes
