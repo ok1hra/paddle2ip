@@ -43,8 +43,11 @@
 #define RKEY_SF_TUNE      0x80   // low-power tune running, keying refused
 
 // Edge encoding: sender µs timestamp, bit0 = new key state (1 = down).
-#define RKEY_EV_DOWN(e)   ((e) & 1u)
-#define RKEY_EV_TIME(e)   ((e) & ~1u)
+// The mask is spelled out as 32 bits: on the AVR an int is 16 bits, ~1u was
+// 0xFFFE and cut every edge time to its low 16 bits.
+#define RKEY_EV_DOWN(e)   ((uint32_t)(e) & 1UL)
+#define RKEY_EV_TIME(e)   ((uint32_t)(e) & 0xFFFFFFFEUL)
+static_assert(RKEY_EV_TIME(0x87654321UL) == 0x87654320UL, "RKEY_EV_TIME must keep all 32 bits");
 
 struct __attribute__((packed)) RkeyKeyHdr {   // 24 B, followed by nev*4 B edges + 8 B tag
   uint8_t  magic, ver, type, flags;

@@ -101,7 +101,7 @@ void keyer_trace_clear() {
 }
 
 static void emit(uint32_t t, bool down) {        // edge into the ring only
-  uint32_t ev = (t & ~1u) | (down ? 1u : 0u);
+  uint32_t ev = RKEY_EV_TIME(t) | (down ? 1u : 0u);
   portENTER_CRITICAL(&edgeMux);
   trace_edge(t, down);
   ring[nextIdx & (EDGE_RING - 1)] = ev;

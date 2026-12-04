@@ -164,6 +164,13 @@ a measured one). The server plays each edge at `t_sender + min_latency + D`
 - OI3: `./build.sh` in the OI3 repo builds PCB_REV_3_141 and 3_1415. arduino-cli
   emits function prototypes above `#include <Ethernet.h>`, so `IPAddress` must
   not appear in function signatures of `rkey.ino`.
+- AVR `int` is 16 bits: `~1u` is 0xFFFE, `1u << 20` is 0. 32-bit masks and
+  constants in shared code need `UL`. The host simulations (32-bit int) cannot
+  see this; `rkey_proto.h` has a `static_assert` for the edge time mask.
+- OI3 bench: `/dev/ttyUSB.cw` (ATmega console + bootloader) has RTS/DTR wired
+  to PTT-232: opening it keys the sequencer + PA and resets the OI3 (DTR).
+  Open it once with RTS/DTR off (pyserial: set `rts`/`dtr` False before
+  `open()`), never twice (an upload while a monitor holds it hangs with PTT on).
 
 ## Verification available without hardware
 
@@ -220,10 +227,17 @@ a measured one). The server plays each edge at `t_sender + min_latency + D`
 11. Key-up ahead (user's idea: the keyer knows dot/dash when it starts): both
    edges of a paddle element go out at its start; OI3 link timeout does not cut
    a mark whose key-up is queued. rkey_sim `PRE=0` = old sender for comparison.
+12. First hardware test of key-up ahead: only dots / clicks on the rig. A debug
+   OI3 build that logged received / scheduled / played edges showed edge times
+   < 65536: `RKEY_EV_TIME` used `~1u` = 0xFFFE on the AVR, every edge was
+   "late", the key-up released at once (~7 ms marks). The bug was there from
+   the start; the old sender hid it (its late key-up came when it happened, so
+   the network timed the marks). Fixed with a 32-bit mask + `static_assert`;
+   rig keying confirmed by the user. Wire format unchanged.
 
 ## Open items
 
-- NOTHING has run on hardware yet. Check: encoder counts per detent, buzzer
+- Remote keying Dial -> OI3 -> rig verified on hardware (2026-12-04, LAN/WiFi). Still to check: encoder counts per detent, buzzer
   loudness at low duty, sidetone and edge timing under WiFi load, captive
   portal on Android / iOS, display layout on the round panel (trace in the
   bottom line, 13 chars of FreeMonoBold9pt7b), RSSI thresholds vs. real loss.
